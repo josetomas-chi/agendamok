@@ -92,7 +92,7 @@ function SettingsContent() {
   // Holidays
   type Holiday = { id: string; date: string; name: string; type: string; surchargeType: string | null; surchargeValue: number | null }
   const [holidays, setHolidays] = useState<Holiday[]>([])
-  const [holidayForm, setHolidayForm] = useState({ date: "", name: "", type: "CLOSED", surchargeType: "PERCENT", surchargeValue: "" })
+  const [holidayForm, setHolidayForm] = useState({ date: "", endDate: "", name: "", type: "CLOSED", surchargeType: "PERCENT", surchargeValue: "" })
   const [savingHoliday, setSavingHoliday] = useState(false)
 
   // API Keys
@@ -235,21 +235,35 @@ function SettingsContent() {
 
   async function handleAddHoliday() {
     if (!business || !holidayForm.date || !holidayForm.name) return
-    setSavingHoliday(true)
-    const body: Record<string, unknown> = { date: holidayForm.date, name: holidayForm.name, type: holidayForm.type }
-    if (holidayForm.type === "SURCHARGE") {
-      body.surchargeType = holidayForm.surchargeType
-      body.surchargeValue = Number(holidayForm.surchargeValue) || 0
+    const end = holidayForm.endDate || holidayForm.date
+    if (end < holidayForm.date) { toast.error("La fecha final es anterior a la inicial"); return }
+    const taken = new Set(holidays.map(h => h.date.slice(0, 10)))
+    const dates: string[] = []
+    for (const d = new Date(holidayForm.date); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+      const key = d.toISOString().slice(0, 10)
+      if (!taken.has(key)) dates.push(key)
+      if (dates.length > 92) { toast.error("El período máximo es de 3 meses"); return }
     }
-    const r = await fetch(`/api/businesses/${business.id}/club-holidays`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    })
-    if (r.ok) {
-      const d = await r.json()
-      setHolidays(prev => [...prev, d.holiday].sort((a, b) => a.date.localeCompare(b.date)))
-      setHolidayForm({ date: "", name: "", type: "CLOSED", surchargeType: "PERCENT", surchargeValue: "" })
-      toast.success("Feriado agregado")
-    } else toast.error("Error al guardar feriado")
+    if (dates.length === 0) { toast.error("Esas fechas ya están cargadas"); return }
+    setSavingHoliday(true)
+    let saved = 0
+    for (const date of dates) {
+      const body: Record<string, unknown> = { date, name: holidayForm.name, type: holidayForm.type }
+      if (holidayForm.type === "SURCHARGE") {
+        body.surchargeType = holidayForm.surchargeType
+        body.surchargeValue = Number(holidayForm.surchargeValue) || 0
+      }
+      const r = await fetch(`/api/businesses/${business.id}/club-holidays`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      })
+      if (!r.ok) break
+      saved++
+    }
+    if (saved === dates.length) {
+      setHolidayForm({ date: "", endDate: "", name: "", type: "CLOSED", surchargeType: "PERCENT", surchargeValue: "" })
+      toast.success(saved === 1 ? "Feriado agregado" : `${saved} días agregados`)
+    } else toast.error(`Error al guardar: se agregaron ${saved} de ${dates.length} días`)
+    await loadHolidays(business.id)
     setSavingHoliday(false)
   }
 
@@ -1927,10 +1941,14 @@ function SettingsContent() {
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label>Fecha</Label>
+                  <Label>Desde</Label>
                   <Input type="date" value={holidayForm.date} onChange={e => setHolidayForm(p => ({ ...p, date: e.target.value }))} />
                 </div>
                 <div className="space-y-1">
+                  <Label>Hasta (opcional)</Label>
+                  <Input type="date" min={holidayForm.date} value={holidayForm.endDate} onChange={e => setHolidayForm(p => ({ ...p, endDate: e.target.value }))} />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
                   <Label>Nombre del feriado</Label>
                   <Input placeholder="ej. Año Nuevo" value={holidayForm.name} onChange={e => setHolidayForm(p => ({ ...p, name: e.target.value }))} />
                 </div>
