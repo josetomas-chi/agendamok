@@ -1,9 +1,9 @@
 "use client"
 import React, { useState, useEffect, useCallback } from "react"
 import { useBusiness } from "@/contexts/business-context"
-import { Settings, CalendarX2, Plus, Trash2, Heart, CreditCard } from "lucide-react"
+import { Pencil, Settings, CalendarX2, Plus, Trash2, Heart, CreditCard } from "lucide-react"
 import { toast } from "sonner"
-import { groupHolidays, formatHolidayRange } from "@/lib/group-holidays"
+import { groupHolidays, formatHolidayRange, saveHolidayPeriod, type HolidayGroup } from "@/lib/group-holidays"
 
 const NAVY = "#0d1b2a"
 const GOLD = "#C9A84C"
@@ -57,6 +57,7 @@ export default function ClubSettingsPage() {
   const [showHolidayForm, setShowHolidayForm] = useState(false)
   const [holidayForm, setHolidayForm] = useState({ ...EMPTY_HOLIDAY })
   const [savingHoliday, setSavingHoliday] = useState(false)
+  const [editingIds, setEditingIds] = useState<string[]>([])
 
   const load = useCallback(async (bid: string) => {
     try {
@@ -89,27 +90,25 @@ export default function ClubSettingsPage() {
   async function handleAddHoliday() {
     if (!holidayForm.date || !holidayForm.name) { toast.error("Completa fecha y nombre"); return }
     if (holidayForm.type === "SURCHARGE" && !holidayForm.surchargeValue) { toast.error("Ingresa el valor del recargo"); return }
-    const end = holidayForm.endDate || holidayForm.date
-    if (end < holidayForm.date) { toast.error("La fecha final es anterior a la inicial"); return }
-    const taken = new Set(holidays.map(h => h.date.slice(0, 10)))
-    const dates: string[] = []
-    for (const d = new Date(holidayForm.date); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
-      const key = d.toISOString().slice(0, 10)
-      if (!taken.has(key)) dates.push(key)
-      if (dates.length > 92) { toast.error("El período máximo es de 3 meses"); return }
-    }
-    if (dates.length === 0) { toast.error("Esas fechas ya están cargadas"); return }
     setSavingHoliday(true)
-    let saved = 0
-    for (const date of dates) {
-      const r = await fetch(`/api/businesses/${businessId}/club-holidays`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, name: holidayForm.name, type: holidayForm.type, surchargeType: holidayForm.type === "SURCHARGE" ? holidayForm.surchargeType : null, surchargeValue: holidayForm.type === "SURCHARGE" ? Number(holidayForm.surchargeValue) : null }) })
-      if (!r.ok) break
-      saved++
+    const result = await saveHolidayPeriod(businessId, holidayForm, holidays, editingIds)
+    if (result.error) toast.error(result.error)
+    else {
+      toast.success(editingIds.length ? "Feriado actualizado" : result.count === 1 ? "Feriado agregado" : `${result.count} días agregados`)
+      closeHolidayForm()
     }
-    if (saved === dates.length) { toast.success(saved === 1 ? "Feriado agregado" : `${saved} días agregados`); setShowHolidayForm(false); setHolidayForm({ ...EMPTY_HOLIDAY }) }
-    else toast.error(`Error al guardar: se agregaron ${saved} de ${dates.length} días`)
     loadHolidays(businessId)
     setSavingHoliday(false)
+  }
+
+  function closeHolidayForm() {
+    setShowHolidayForm(false); setHolidayForm({ ...EMPTY_HOLIDAY }); setEditingIds([])
+  }
+
+  function startEditHoliday(g: HolidayGroup<Holiday>) {
+    setEditingIds(g.ids)
+    setHolidayForm({ date: g.date.slice(0, 10), endDate: g.endDate, name: g.name, type: g.type, surchargeType: g.surchargeType ?? "PERCENT", surchargeValue: g.surchargeValue ? String(g.surchargeValue) : "" })
+    setShowHolidayForm(true)
   }
 
   async function handleDeleteHoliday(ids: string[]) {
@@ -330,7 +329,7 @@ export default function ClubSettingsPage() {
               <p className="text-xs" style={{ color: "rgba(13,27,42,0.4)" }}>Cierra el club o aplica recargo en fechas especiales</p>
             </div>
           </div>
-          <button onClick={() => setShowHolidayForm(v => !v)} className="flex items-center gap-1 text-xs font-bold" style={{ color: GOLD }}>
+          <button onClick={() => showHolidayForm ? closeHolidayForm() : setShowHolidayForm(true)} className="flex items-center gap-1 text-xs font-bold" style={{ color: GOLD }}>
             <Plus className="w-3.5 h-3.5" /> Agregar
           </button>
         </div>
@@ -393,9 +392,9 @@ export default function ClubSettingsPage() {
               <button onClick={handleAddHoliday} disabled={savingHoliday}
                 className="h-9 px-4 rounded-lg text-xs font-bold"
                 style={{ background: GOLD, color: NAVY }}>
-                {savingHoliday ? "Guardando…" : "Agregar feriado"}
+                {savingHoliday ? "Guardando…" : editingIds.length ? "Guardar cambios" : "Agregar feriado"}
               </button>
-              <button onClick={() => { setShowHolidayForm(false); setHolidayForm({ ...EMPTY_HOLIDAY }) }}
+              <button onClick={closeHolidayForm}
                 className="h-9 px-4 rounded-lg text-xs font-semibold" style={{ color: "rgba(13,27,42,0.4)" }}>
                 Cancelar
               </button>
@@ -418,6 +417,11 @@ export default function ClubSettingsPage() {
                   {h.type === "SURCHARGE" && h.surchargeValue && <span className="ml-2" style={{ color: GOLD }}>· Recargo {h.surchargeType === "PERCENT" ? `${h.surchargeValue}%` : `$${Number(h.surchargeValue).toLocaleString("es-CL")}`}</span>}
                 </p>
               </div>
+              <button onClick={() => startEditHoliday(h)} aria-label="Editar feriado"
+                className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors hover:bg-black/5"
+                style={{ color: "rgba(13,27,42,0.35)" }}>
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
               <button onClick={() => handleDeleteHoliday(h.ids)}
                 className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors hover:bg-red-50"
                 style={{ color: "rgba(13,27,42,0.2)" }}>

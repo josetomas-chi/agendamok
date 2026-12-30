@@ -11,8 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
-import { groupHolidays, formatHolidayRange } from "@/lib/group-holidays"
-import { Building2, Bell, CreditCard, Link2, Globe, Copy, Navigation, MapPin, Key, Plus, Trash2, Eye, EyeOff, Banknote, FileText, CheckCircle, CheckCircle2, AlertCircle, Loader2, Gift, CalendarX2, ImagePlus, X, Users, UserPlus, Mail, Bot } from "lucide-react"
+import { groupHolidays, formatHolidayRange, saveHolidayPeriod, type HolidayGroup } from "@/lib/group-holidays"
+import { Pencil, Building2, Bell, CreditCard, Link2, Globe, Copy, Navigation, MapPin, Key, Plus, Trash2, Eye, EyeOff, Banknote, FileText, CheckCircle, CheckCircle2, AlertCircle, Loader2, Gift, CalendarX2, ImagePlus, X, Users, UserPlus, Mail, Bot } from "lucide-react"
 
 type Business = { id: string; name: string; slug: string; category: string; sports: string[]; businessType: string; description: string | null; website: string | null; phone: string | null; address: string | null; city: string | null; latitude: number | null; longitude: number | null; timezone: string; currency: string; clinicalRecordEnabled: boolean; cancellationHoursNotice: number | null; dailySummaryEnabled: boolean; notifConfirmation: boolean; notifReminder24h: boolean; notifReminder1h: boolean; notifNewBooking: boolean; notifCancellation: boolean; googleMapsUrl: string | null; requireClientRut: boolean; metaPhoneNumberId: string | null; chatBotEnabled: boolean }
 type PaymentSettings = { onlinePaymentsEnabled: boolean; hasCredentials: boolean; mpConnected: boolean; mpPublicKey?: string }
@@ -95,6 +95,7 @@ function SettingsContent() {
   const [holidays, setHolidays] = useState<Holiday[]>([])
   const [holidayForm, setHolidayForm] = useState({ date: "", endDate: "", name: "", type: "CLOSED", surchargeType: "PERCENT", surchargeValue: "" })
   const [savingHoliday, setSavingHoliday] = useState(false)
+  const [editingIds, setEditingIds] = useState<string[]>([])
 
   // API Keys
   type ApiKey = { id: string; name: string; key: string; isActive: boolean; lastUsedAt: string | null; createdAt: string }
@@ -236,36 +237,25 @@ function SettingsContent() {
 
   async function handleAddHoliday() {
     if (!business || !holidayForm.date || !holidayForm.name) return
-    const end = holidayForm.endDate || holidayForm.date
-    if (end < holidayForm.date) { toast.error("La fecha final es anterior a la inicial"); return }
-    const taken = new Set(holidays.map(h => h.date.slice(0, 10)))
-    const dates: string[] = []
-    for (const d = new Date(holidayForm.date); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
-      const key = d.toISOString().slice(0, 10)
-      if (!taken.has(key)) dates.push(key)
-      if (dates.length > 92) { toast.error("El período máximo es de 3 meses"); return }
-    }
-    if (dates.length === 0) { toast.error("Esas fechas ya están cargadas"); return }
     setSavingHoliday(true)
-    let saved = 0
-    for (const date of dates) {
-      const body: Record<string, unknown> = { date, name: holidayForm.name, type: holidayForm.type }
-      if (holidayForm.type === "SURCHARGE") {
-        body.surchargeType = holidayForm.surchargeType
-        body.surchargeValue = Number(holidayForm.surchargeValue) || 0
-      }
-      const r = await fetch(`/api/businesses/${business.id}/club-holidays`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      })
-      if (!r.ok) break
-      saved++
+    const result = await saveHolidayPeriod(business.id, holidayForm, holidays, editingIds)
+    if (result.error) toast.error(result.error)
+    else {
+      toast.success(editingIds.length ? "Feriado actualizado" : result.count === 1 ? "Feriado agregado" : `${result.count} días agregados`)
+      closeHolidayForm()
     }
-    if (saved === dates.length) {
-      setHolidayForm({ date: "", endDate: "", name: "", type: "CLOSED", surchargeType: "PERCENT", surchargeValue: "" })
-      toast.success(saved === 1 ? "Feriado agregado" : `${saved} días agregados`)
-    } else toast.error(`Error al guardar: se agregaron ${saved} de ${dates.length} días`)
     await loadHolidays(business.id)
     setSavingHoliday(false)
+  }
+
+  function closeHolidayForm() {
+    setHolidayForm({ date: "", endDate: "", name: "", type: "CLOSED", surchargeType: "PERCENT", surchargeValue: "" }); setEditingIds([])
+  }
+
+  function startEditHoliday(g: HolidayGroup<Holiday>) {
+    setEditingIds(g.ids)
+    setHolidayForm({ date: g.date.slice(0, 10), endDate: g.endDate, name: g.name, type: g.type, surchargeType: g.surchargeType ?? "PERCENT", surchargeValue: g.surchargeValue ? String(g.surchargeValue) : "" })
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   async function handleDeleteHoliday(ids: string[]) {
@@ -1979,8 +1969,9 @@ function SettingsContent() {
                 </div>
               )}
               <Button onClick={handleAddHoliday} disabled={savingHoliday || !holidayForm.date || !holidayForm.name} className="gap-2">
-                <Plus className="w-4 h-4" />{savingHoliday ? "Guardando..." : "Agregar feriado"}
+                <Plus className="w-4 h-4" />{savingHoliday ? "Guardando..." : editingIds.length ? "Guardar cambios" : "Agregar feriado"}
               </Button>
+              {editingIds.length > 0 && <Button variant="ghost" onClick={closeHolidayForm}>Cancelar</Button>}
             </CardContent>
           </Card>
 
@@ -1999,7 +1990,10 @@ function SettingsContent() {
                           {h.type === "CLOSED" ? "Cerrado" : h.surchargeType === "PERCENT" ? `+${h.surchargeValue}%` : `+$${h.surchargeValue?.toLocaleString("es-CL")}`}
                         </div>
                       </div>
-                      <Button variant="ghost" size="icon" onClick={() => handleDeleteHoliday(h.ids)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                      <div className="flex items-center gap-1">
+                        <Button variant="ghost" size="icon" aria-label="Editar feriado" onClick={() => startEditHoliday(h)}><Pencil className="w-4 h-4" /></Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDeleteHoliday(h.ids)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                      </div>
                     </div>
                   ))}
                 </div>
