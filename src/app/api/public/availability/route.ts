@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed } from "@/lib/club-closed"
 import { format, parseISO, addMinutes, setHours, setMinutes } from "date-fns"
 import { chileLocalToUTC, utcToChileLocal } from "@/lib/timezone"
 
@@ -19,6 +20,8 @@ export async function GET(req: Request) {
     select: { duration: true, bufferAfter: true },
   })
   if (!service) return NextResponse.json({ slots: [] })
+
+  if (await isClubClosed(businessId, dateStr)) return NextResponse.json({ slots: [] })
 
   const date = parseISO(dateStr)
   const dayOfWeek = date.getDay()

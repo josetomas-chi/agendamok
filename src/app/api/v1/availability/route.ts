@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed } from "@/lib/club-closed"
 import { authenticateApiKey } from "@/lib/apikey"
 import { addMinutes, format, startOfDay, endOfDay, parseISO } from "date-fns"
 
@@ -18,6 +19,8 @@ export async function GET(req: Request) {
 
   const service = await prisma.service.findFirst({ where: { id: serviceId, businessId } })
   if (!service) return NextResponse.json({ error: "Servicio no encontrado" }, { status: 404 })
+
+  if (await isClubClosed(businessId, date)) return NextResponse.json({ date, serviceId, staffId: staffId || null, slots: [] })
 
   const day = parseISO(date)
   const dayStart = startOfDay(day)

@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
+import { groupHolidays, formatHolidayRange } from "@/lib/group-holidays"
 import { Building2, Bell, CreditCard, Link2, Globe, Copy, Navigation, MapPin, Key, Plus, Trash2, Eye, EyeOff, Banknote, FileText, CheckCircle, CheckCircle2, AlertCircle, Loader2, Gift, CalendarX2, ImagePlus, X, Users, UserPlus, Mail, Bot } from "lucide-react"
 
 type Business = { id: string; name: string; slug: string; category: string; sports: string[]; businessType: string; description: string | null; website: string | null; phone: string | null; address: string | null; city: string | null; latitude: number | null; longitude: number | null; timezone: string; currency: string; clinicalRecordEnabled: boolean; cancellationHoursNotice: number | null; dailySummaryEnabled: boolean; notifConfirmation: boolean; notifReminder24h: boolean; notifReminder1h: boolean; notifNewBooking: boolean; notifCancellation: boolean; googleMapsUrl: string | null; requireClientRut: boolean; metaPhoneNumberId: string | null; chatBotEnabled: boolean }
@@ -267,11 +268,13 @@ function SettingsContent() {
     setSavingHoliday(false)
   }
 
-  async function handleDeleteHoliday(id: string) {
-    if (!business || !confirm("Eliminar este feriado?")) return
-    await fetch(`/api/businesses/${business.id}/club-holidays/${id}`, { method: "DELETE" })
-    setHolidays(prev => prev.filter(h => h.id !== id))
-    toast.success("Feriado eliminado")
+  async function handleDeleteHoliday(ids: string[]) {
+    const message = ids.length === 1 ? "Eliminar este feriado?" : `¿Eliminar el período completo (${ids.length} días)?`
+    if (!business || !confirm(message)) return
+    const results = await Promise.all(ids.map(id => fetch(`/api/businesses/${business.id}/club-holidays/${id}`, { method: "DELETE" })))
+    if (results.every(r => r.ok)) toast.success(ids.length === 1 ? "Feriado eliminado" : "Período eliminado")
+    else toast.error("No se pudieron eliminar todos los días")
+    await loadHolidays(business.id)
   }
 
   async function saveLoyalty() {
@@ -1986,17 +1989,17 @@ function SettingsContent() {
               <CardHeader><CardTitle>Feriados configurados</CardTitle></CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  {holidays.map(h => (
+                  {groupHolidays(holidays).map(h => (
                     <div key={h.id} className="flex items-center justify-between rounded-lg border px-4 py-3">
                       <div>
                         <div className="font-medium">{h.name}</div>
                         <div className="text-sm text-muted-foreground">
-                          {new Date(h.date).toLocaleDateString("es-CL", { day: "2-digit", month: "long", year: "numeric", timeZone: "UTC" })}
+                          {formatHolidayRange(h.date, h.endDate)}
                           {" · "}
                           {h.type === "CLOSED" ? "Cerrado" : h.surchargeType === "PERCENT" ? `+${h.surchargeValue}%` : `+$${h.surchargeValue?.toLocaleString("es-CL")}`}
                         </div>
                       </div>
-                      <Button variant="ghost" size="icon" onClick={() => handleDeleteHoliday(h.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                      <Button variant="ghost" size="icon" onClick={() => handleDeleteHoliday(h.ids)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
                     </div>
                   ))}
                 </div>

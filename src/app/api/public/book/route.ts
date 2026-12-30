@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed, CLOSED_DAY_ERROR } from "@/lib/club-closed"
 import { z } from "zod"
 import { parseISO, addMinutes, setHours, setMinutes, format } from "date-fns"
 import { chileLocalToUTC, utcToChileLocal } from "@/lib/timezone"
@@ -54,6 +55,10 @@ export async function POST(req: Request) {
     // data.time is Chile local — convert to UTC for storage
     const startTime = chileLocalToUTC(setMinutes(setHours(baseDate, hours), minutes))
     const endTime = addMinutes(startTime, service.duration)
+
+    if (await isClubClosed(data.businessId, data.date)) {
+      return NextResponse.json({ error: CLOSED_DAY_ERROR }, { status: 409 })
+    }
 
     // Resolve staff
     let resolvedStaffId = data.staffId

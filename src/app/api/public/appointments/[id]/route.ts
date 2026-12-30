@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed, CLOSED_DAY_ERROR } from "@/lib/club-closed"
 import { addMinutes, format } from "date-fns"
 import { es } from "date-fns/locale"
 import { utcToChileLocal } from "@/lib/timezone"
@@ -42,6 +43,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (appt.status === "CANCELLED") return NextResponse.json({ error: "Este turno ya fue cancelado" }, { status: 400 })
 
   const newEnd = addMinutes(newStart, appt.service.duration)
+
+  if (await isClubClosed(appt.businessId, format(utcToChileLocal(newStart), "yyyy-MM-dd"))) {
+    return NextResponse.json({ error: CLOSED_DAY_ERROR }, { status: 409 })
+  }
 
   // Check staff availability at new time (exclude this appointment)
   if (appt.staffId) {

@@ -121,6 +121,8 @@ async function runServiceTool(name: string, input: Record<string, string>): Prom
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return JSON.stringify({ slots: [], error: `Fecha inválida: "${input.date}"` })
       }
 
+      if (await isClubClosed(input.businessId, dateStr)) return JSON.stringify({ slots: [], error: CLOSED_DAY_ERROR })
+
       const date = parseISO(dateStr)
       const dayOfWeek = date.getDay()
 
@@ -174,6 +176,8 @@ async function runServiceTool(name: string, input: Record<string, string>): Prom
     if (name === "book_appointment") {
       const service = await prisma.service.findUnique({ where: { id: input.serviceId, businessId: input.businessId } })
       if (!service) return JSON.stringify({ error: "Servicio no encontrado" })
+
+      if (await isClubClosed(input.businessId, input.date)) return JSON.stringify({ error: CLOSED_DAY_ERROR })
 
       const [hours, minutes] = input.time.split(":").map(Number)
       const startTime = chileLocalToUTC(setMinutes(setHours(parseISO(input.date), hours), minutes))

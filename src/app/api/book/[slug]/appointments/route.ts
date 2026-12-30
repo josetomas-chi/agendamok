@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { after } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed, CLOSED_DAY_ERROR } from "@/lib/club-closed"
 import { auth } from "@/lib/auth"
 import { addMinutes, format } from "date-fns"
 import { es } from "date-fns/locale"
@@ -63,6 +64,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const { utcToChileLocal } = await import("@/lib/timezone")
   const localStart = utcToChileLocal(start)
   const localEnd = utcToChileLocal(end)
+  if (await isClubClosed(business.id, format(localStart, "yyyy-MM-dd"))) {
+    return NextResponse.json({ error: CLOSED_DAY_ERROR }, { status: 409 })
+  }
+
   const dow = localStart.getDay()
   const startStr = `${String(localStart.getHours()).padStart(2, "0")}:${String(localStart.getMinutes()).padStart(2, "0")}`
   const endStr = `${String(localEnd.getHours()).padStart(2, "0")}:${String(localEnd.getMinutes()).padStart(2, "0")}`

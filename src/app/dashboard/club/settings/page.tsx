@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from "react"
 import { useBusiness } from "@/contexts/business-context"
 import { Settings, CalendarX2, Plus, Trash2, Heart, CreditCard } from "lucide-react"
 import { toast } from "sonner"
+import { groupHolidays, formatHolidayRange } from "@/lib/group-holidays"
 
 const NAVY = "#0d1b2a"
 const GOLD = "#C9A84C"
@@ -111,9 +112,12 @@ export default function ClubSettingsPage() {
     setSavingHoliday(false)
   }
 
-  async function handleDeleteHoliday(id: string) {
-    await fetch(`/api/businesses/${businessId}/club-holidays/${id}`, { method: "DELETE" })
-    toast.success("Feriado eliminado"); loadHolidays(businessId)
+  async function handleDeleteHoliday(ids: string[]) {
+    if (ids.length > 1 && !confirm(`¿Eliminar el período completo (${ids.length} días)?`)) return
+    const results = await Promise.all(ids.map(id => fetch(`/api/businesses/${businessId}/club-holidays/${id}`, { method: "DELETE" })))
+    if (results.every(r => r.ok)) toast.success(ids.length === 1 ? "Feriado eliminado" : "Período eliminado")
+    else toast.error("No se pudieron eliminar todos los días")
+    loadHolidays(businessId)
   }
 
   if (loading) return <div className="py-20 text-center text-sm" style={{ color: "rgba(13,27,42,0.4)" }}>Cargando…</div>
@@ -403,18 +407,18 @@ export default function ClubSettingsPage() {
           {holidays.length === 0 && !showHolidayForm && (
             <p className="px-5 py-6 text-xs text-center" style={{ color: "rgba(13,27,42,0.3)" }}>No hay feriados configurados</p>
           )}
-          {holidays.map(h => (
+          {groupHolidays(holidays).map(h => (
             <div key={h.id} className="px-5 py-3.5 flex items-center gap-3" style={{ borderBottom: BORDER }}>
               <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: h.type === "CLOSED" ? "#ef4444" : GOLD }} />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold" style={{ color: NAVY }}>{h.name}</p>
                 <p className="text-xs mt-0.5" style={{ color: "rgba(13,27,42,0.4)" }}>
-                  {new Date(h.date).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}
+                  {formatHolidayRange(h.date, h.endDate)}
                   {h.type === "CLOSED" && <span className="ml-2" style={{ color: "#ef4444" }}>· Cerrado</span>}
                   {h.type === "SURCHARGE" && h.surchargeValue && <span className="ml-2" style={{ color: GOLD }}>· Recargo {h.surchargeType === "PERCENT" ? `${h.surchargeValue}%` : `$${Number(h.surchargeValue).toLocaleString("es-CL")}`}</span>}
                 </p>
               </div>
-              <button onClick={() => handleDeleteHoliday(h.id)}
+              <button onClick={() => handleDeleteHoliday(h.ids)}
                 className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors hover:bg-red-50"
                 style={{ color: "rgba(13,27,42,0.2)" }}>
                 <Trash2 className="w-3.5 h-3.5" />

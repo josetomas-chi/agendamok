@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed, CLOSED_DAY_ERROR } from "@/lib/club-closed"
 import { authenticateApiKey } from "@/lib/apikey"
-import { addMinutes } from "date-fns"
+import { addMinutes, format } from "date-fns"
+import { utcToChileLocal } from "@/lib/timezone"
 
 export async function GET(req: Request) {
   const businessId = await authenticateApiKey(req)
@@ -46,6 +48,10 @@ export async function POST(req: Request) {
 
   const staff = await prisma.staffMember.findFirst({ where: { id: staffId, businessId } })
   if (!staff) return NextResponse.json({ error: "Profesional no encontrado" }, { status: 404 })
+
+  if (await isClubClosed(businessId, format(utcToChileLocal(new Date(startTime)), "yyyy-MM-dd"))) {
+    return NextResponse.json({ error: CLOSED_DAY_ERROR }, { status: 409 })
+  }
 
   // Find or create client
   let clientId: string | null = null
