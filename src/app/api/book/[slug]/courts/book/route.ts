@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed, CLOSED_DAY_ERROR } from "@/lib/club-closed"
 import { auth } from "@/lib/auth"
 import { addMinutes, parseISO } from "date-fns"
 import { sendCourtBookingConfirmation } from "@/lib/email"
@@ -34,6 +35,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   maxDate.setDate(maxDate.getDate() + windowDays)
   if (startTime > maxDate) {
     return NextResponse.json({ error: `Solo se puede reservar con hasta ${windowDays} días de anticipación` }, { status: 400 })
+  }
+
+  if (await isClubClosed(business.id, date)) {
+    return NextResponse.json({ error: CLOSED_DAY_ERROR }, { status: 409 })
   }
 
   // Load court and validate it belongs to this business

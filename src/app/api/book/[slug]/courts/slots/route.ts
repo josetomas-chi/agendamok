@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed } from "@/lib/club-closed"
 import { addMinutes, format, parseISO, startOfDay } from "date-fns"
 import { chileLocalToUTC } from "@/lib/timezone"
 
@@ -23,6 +24,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     select: { id: true, pricingRules: { select: { days: true, startTime: true, endTime: true, price: true } } },
   })
   if (!court) return NextResponse.json({ error: "Cancha no encontrada" }, { status: 404 })
+
+  if (await isClubClosed(business.id, date)) return NextResponse.json({ slots: [] })
 
   const day = parseISO(date)
   const dayOfWeek = day.getDay() // 0=Sun ... 6=Sat

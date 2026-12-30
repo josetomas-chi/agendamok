@@ -58,6 +58,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     select: { courtId: true, startTime: true, endTime: true },
   })
 
+  const closedDays = await prisma.clubHoliday.findMany({
+    where: { businessId: business.id, type: "CLOSED", date: { gte: new Date(from), lte: new Date(to) } },
+    select: { date: true },
+  })
+  const closedKeys = new Set(closedDays.map((h: { date: Date }) => h.date.toISOString().slice(0, 10)))
+
   const now = new Date()
 
   function timeToMins(t: string) {
@@ -128,7 +134,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   const result: Record<string, boolean> = {}
   for (const date of dates) {
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
-    result[key] = hasAvailability(date)
+    result[key] = !closedKeys.has(key) && hasAvailability(date)
   }
 
   return NextResponse.json(result)

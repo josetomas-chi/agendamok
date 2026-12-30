@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed, CLOSED_DAY_ERROR } from "@/lib/club-closed"
 import { parseISO, addMinutes, setHours, setMinutes, format, startOfDay, endOfDay } from "date-fns"
 import { es } from "date-fns/locale"
 import { sendBookingConfirmation, sendCourtBookingConfirmation } from "@/lib/email"
@@ -342,6 +343,8 @@ async function runCourtTool(name: string, input: Record<string, string | number>
 
     if (name === "book_court") {
       const { businessId, courtId, date, time, duration, price, clientName, clientEmail, clientPhone } = input as Record<string, string>
+
+      if (await isClubClosed(businessId, date)) return JSON.stringify({ error: CLOSED_DAY_ERROR })
 
       const startTime = chileLocalToUTC(parseISO(`${date}T${time}`))
       const endTime = addMinutes(startTime, Number(duration || 60))

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { isClubClosed } from "@/lib/club-closed"
 import { addMinutes, format, parseISO, startOfDay } from "date-fns"
 import { chileLocalToUTC } from "@/lib/timezone"
 
@@ -59,6 +60,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     select: { courtId: true, startTime: true, endTime: true },
   })
 
+  const closed = await isClubClosed(business.id, date)
+
   const result = courts.map(court => {
     const rulesForDay = court.pricingRules.filter(r => r.days.includes(dayOfWeek))
 
@@ -90,6 +93,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     // Separate rules: fixed-slot rules vs flexible rules
     const fixedRules = rulesForDay.filter(r => r.fixedSlots && r.fixedSlots.length > 0)
     const flexRules  = rulesForDay.filter(r => !r.fixedSlots || r.fixedSlots.length === 0)
+
+    if (closed) return {
+      id: court.id, name: court.name, sport: court.sport, description: court.description, image: court.image, color: court.color,
+      sponsorName: court.sponsorName, sponsorLogo: court.sponsorLogo, sponsorUrl: court.sponsorUrl,
+      slots,
+    }
 
     // 1. Fixed-slot rules — only offer the configured start times if duration matches (or duration=0 = all sports)
     for (const rule of fixedRules) {
